@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import VideoPlayer from './VideoPlayer';
 import { notify } from '../utils/notify';
 import type { Video } from '../data/mockVideos';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+// Champs optionnels, à ajouter plus tard dans data/mockVideos.ts si vous voulez.
+type VideoExtra = Video & { badge?: string; tagline?: string };
 
 type Props = {
   video: Video;
@@ -16,18 +19,42 @@ type Props = {
   onTip: () => void;
 };
 
+const useNativeDriver = Platform.OS !== 'web';
+
 export default function VideoItem({ video, width, height, isActive, locked, onTip }: Props) {
+  const extra = video as VideoExtra;
+
   const [muted, setMuted] = useState(true);
   const [liked, setLiked] = useState(false);
   const [likeCount, setLikeCount] = useState(video.likes);
+
+  // Barre de progression décorative : elle se remplit pendant la lecture.
+  const progress = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    progress.setValue(0);
+    if (isActive && !locked) {
+      const loop = Animated.loop(
+        Animated.timing(progress, { toValue: 1, duration: 15000, useNativeDriver: false })
+      );
+      loop.start();
+      return () => loop.stop();
+    }
+  }, [isActive, locked, progress]);
 
   const toggleSound = () => {
     if (!locked) setMuted((m) => !m);
   };
 
   const toggleLike = () => {
-    setLiked((prev) => !prev);
-    setLikeCount((c) => (liked ? c - 1 : c + 1));
+    const next = !liked;
+    setLiked(next);
+    setLikeCount((c) => (next ? c + 1 : c - 1));
+    Animated.sequence([
+      Animated.timing(heartScale, { toValue: 1.4, duration: 120, useNativeDriver: useNativeDriver }),
+      Animated.timing(heartScale, { toValue: 1, duration: 120, useNativeDriver: useNativeDriver }),
+    ]).start();
   };
 
   const handleComment = () => {
@@ -37,12 +64,23 @@ export default function VideoItem({ video, width, height, isActive, locked, onTi
   const hintText =
     Platform.OS === 'web' ? 'Cliquez pour activer le son' : 'Touchez pour activer le son';
 
+  const progressWidth = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0%', '100%'],
+  });
+
   return (
     <View style={[styles.container, { width, height }]}>
       <VideoPlayer uri={video.videoUrl} play={isActive && !locked} muted={muted} />
 
       {/* Zone cliquable plein écran pour activer le son */}
       <Pressable style={StyleSheet.absoluteFill} onPress={toggleSound} />
+
+      {extra.badge && !locked && (
+        <View pointerEvents="none" style={styles.badge}>
+          <Text style={styles.badgeText}>{extra.badge}</Text>
+        </View>
+      )}
 
       {muted && !locked && (
         <View pointerEvents="none" style={styles.soundHint}>
@@ -64,6 +102,7 @@ export default function VideoItem({ video, width, height, isActive, locked, onTi
           label={formatCount(likeCount)}
           active={liked}
           onPress={toggleLike}
+          scale={heartScale}
         />
         <ActionButton icon="chatbubble-ellipses-outline" label="Com." onPress={handleComment} />
         <ActionButton icon="diamond-outline" label="Pièces" onPress={onTip} />
@@ -72,7 +111,14 @@ export default function VideoItem({ video, width, height, isActive, locked, onTi
       <View pointerEvents="none" style={styles.bottomInfo}>
         <Text style={styles.series}>{video.seriesTitle}</Text>
         <Text style={styles.episode}>Épisode {video.episode}</Text>
+        {extra.tagline && <Text style={styles.tagline}>{extra.tagline}</Text>}
       </View>
+
+      {!locked && (
+        <View pointerEvents="none" style={styles.progressTrack}>
+          <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
+        </View>
+      )}
     </View>
   );
 }
@@ -82,15 +128,19 @@ function ActionButton({
   label,
   onPress,
   active,
+  scale,
 }: {
   icon: IconName;
   label: string;
   onPress: () => void;
   active?: boolean;
+  scale?: Animated.Value;
 }) {
   return (
     <Pressable onPress={onPress} style={styles.action} hitSlop={8}>
-      <Ionicons name={icon} size={32} color={active ? '#FF3B5C' : '#fff'} />
+      <Animated.View style={{ transform: [{ scale: scale ?? 1 }] }}>
+        <Ionicons name={icon} size={32} color={active ? '#FF3B5C' : '#fff'} />
+      </Animated.View>
       <Text style={styles.actionLabel}>{label}</Text>
     </Pressable>
   );
@@ -105,6 +155,21 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: '#000',
     overflow: 'hidden',
+  },
+  badge: {
+    position: 'absolute',
+    top: 56,
+    left: 16,
+    backgroundColor: '#FF3B5C',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'uppercase',
   },
   soundHint: {
     ...StyleSheet.absoluteFillObject,
@@ -133,7 +198,7 @@ const styles = StyleSheet.create({
   rightColumn: {
     position: 'absolute',
     right: 12,
-    bottom: 40,
+    bottom: 60,
     alignItems: 'center',
     gap: 22,
   },
@@ -152,7 +217,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 16,
     right: 90,
-    bottom: 40,
+    bottom: 60,
     gap: 4,
   },
   series: {
@@ -167,5 +232,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textShadowColor: 'rgba(0,0,0,0.6)',
     textShadowRadius: 4,
+  },
+  tagline: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 13,
+    marginTop: 2,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 4,
+  },
+  progressTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+  },
+  progressFill: {
+    height: 3,
+    backgroundColor: '#FF3B5C',
   },
 });
