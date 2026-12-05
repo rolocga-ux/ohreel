@@ -96,3 +96,42 @@ export default function FeedScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center' }}>
+      <FlatList
+        ref={listRef}
+        style={{ width: itemWidth, height: itemHeight }}
+        data={MOCK_VIDEOS}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item, index }) => (
+          <VideoItem
+            video={item}
+            width={itemWidth}
+            height={itemHeight}
+            isActive={index === activeIndex && isFocused && !paywallVisible}
+            locked={isLocked(index)}
+            onTip={handleTip}
+          />
+        )}
+        getItemLayout={(_, index) => ({
+          length: itemHeight,
+          offset: itemHeight * index,
+          index,
+        })}
+        snapToInterval={itemHeight}
+        snapToAlignment="start"
+        decelerationRate="fast"
+        showsVerticalScrollIndicator={false}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={VIEWABILITY_CONFIG}
+      />
+
+      <PaywallModal
+        visible={paywallVisible}
+        seriesTitle={currentVideo.seriesTitle}
+        episode={currentVideo.episode}
+        onWatchAd={handleWatchAd}
+        onBuyCoins={handleBuyCoins}
+        onClose={() => setDismissedId(currentVideo.id)}
+      />
+    </View>
+  );
+}
